@@ -2,16 +2,22 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 Panel {
   id: root
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   moduleName: "local.hwstats"
   ipcTarget: "local.hwstats"
 
   readonly property string script: Quickshell.env("HOME") + "/.config/omarchy/bar/scripts/hwstats"
   readonly property int historySize: 20
-  readonly property color dimForeground: root.bar ? Qt.darker(root.bar.foreground, 1.4) : "transparent"
+  readonly property color dimForeground: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.6)
+  readonly property color groupColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
+  readonly property color separatorColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
+  readonly property color accent: Commons.Color.accent
 
   readonly property string display: setting("display", "icons")
   readonly property var displayModes: [
@@ -71,7 +77,7 @@ Panel {
   }
 
   function fanText() {
-    return gpu.fanRpm > 0 ? gpu.fanRpm + " RPM" : "Stopped (zero RPM)"
+    return gpu.fanRpm > 0 ? gpu.fanRpm + " RPM" : "Stopped"
   }
 
   implicitWidth: button.implicitWidth
@@ -91,51 +97,94 @@ Panel {
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.update(text) }
   }
 
+  component Group: Rectangle {
+    default property alias rows: groupColumn.data
+    width: column.width
+    implicitHeight: groupColumn.implicitHeight
+    radius: Style.space(10)
+    color: root.groupColor
+
+    Column {
+      id: groupColumn
+      width: parent.width
+    }
+  }
+
+  component SectionLabel: Text {
+    textFormat: Text.PlainText
+    color: root.dimForeground
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.caption
+    font.bold: true
+    leftPadding: Style.space(4)
+  }
+
   component StatRow: Item {
     id: statRow
     property string label: ""
     property string value: ""
-    width: column.width
-    implicitHeight: valueText.implicitHeight
+    property real fraction: -1
+    property bool last: false
+    width: parent ? parent.width : 0
+    implicitHeight: Math.max(Style.space(32), content.implicitHeight + Style.space(16))
 
-    Text {
+    Column {
+      id: content
       anchors.left: parent.left
-      textFormat: Text.PlainText
-      text: statRow.label
-      color: root.dimForeground
-      font.family: root.bar.fontFamily
-      font.pixelSize: Style.font.bodySmall
-    }
-
-    Text {
-      id: valueText
       anchors.right: parent.right
-      textFormat: Text.PlainText
-      text: statRow.value
-      color: root.bar.foreground
-      font.family: root.bar.fontFamily
-      font.pixelSize: Style.font.bodySmall
-    }
-  }
+      anchors.leftMargin: Style.space(12)
+      anchors.rightMargin: Style.space(12)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(6)
 
-  component Meter: Item {
-    id: meter
-    property real fraction: 0
-    width: column.width
-    height: Style.space(6)
+      Item {
+        width: parent.width
+        implicitHeight: valueText.implicitHeight
+
+        Text {
+          textFormat: Text.PlainText
+          text: statRow.label
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.bodySmall
+        }
+
+        Text {
+          id: valueText
+          anchors.right: parent.right
+          textFormat: Text.PlainText
+          text: statRow.value
+          color: root.dimForeground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          font.features: { "tnum": 1 }
+        }
+      }
+
+      Rectangle {
+        visible: statRow.fraction >= 0
+        width: parent.width
+        height: Style.space(4)
+        radius: height / 2
+        color: root.separatorColor
+
+        Rectangle {
+          width: parent.width * Math.max(0, Math.min(1, statRow.fraction))
+          height: parent.height
+          radius: height / 2
+          color: root.accent
+        }
+      }
+    }
 
     Rectangle {
-      anchors.fill: parent
-      radius: height / 2
-      color: root.bar.foreground
-      opacity: 0.15
-    }
-
-    Rectangle {
-      width: parent.width * Math.max(0, Math.min(1, meter.fraction))
-      height: parent.height
-      radius: height / 2
-      color: root.bar.foreground
+      visible: !statRow.last
+      anchors.bottom: parent.bottom
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.leftMargin: Style.space(12)
+      height: 1
+      color: root.separatorColor
     }
   }
 
@@ -185,111 +234,159 @@ Panel {
         anchors.top: parent.top
         spacing: Style.space(8)
 
-        PanelSectionHeader {
-          text: String(root.setting("gpuName", "GPU")).toUpperCase()
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
-        }
+        Item {
+          width: column.width
+          implicitHeight: Math.max(hero.implicitHeight, history.height)
 
-        StatRow { label: "Usage"; value: (root.gpu.busy || 0) + "%" }
+          Column {
+            id: hero
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(2)
+            anchors.bottom: parent.bottom
 
-        Row {
-          spacing: Style.space(2)
-          height: Style.space(36)
+            Text {
+              textFormat: Text.PlainText
+              text: String(root.setting("gpuName", "GPU"))
+              color: root.dimForeground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
 
-          Repeater {
-            model: root.historySize
+            Text {
+              textFormat: Text.PlainText
+              text: (root.gpu.busy || 0) + "%"
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.space(28)
+              font.bold: true
+              font.features: { "tnum": 1 }
+            }
+          }
 
-            Item {
-              required property int index
-              readonly property int offset: root.historySize - root.usageHistory.length
-              readonly property real sample: index >= offset ? root.usageHistory[index - offset] : 0
-              width: (column.width - (root.historySize - 1) * Style.space(2)) / root.historySize
-              height: parent.height
+          Row {
+            id: history
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            spacing: Style.space(2)
+            height: Style.space(32)
 
-              Rectangle {
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: Math.max(1, parent.height * parent.sample / 100)
-                color: root.bar.foreground
-                opacity: parent.index >= parent.offset ? 1 : 0.15
+            Repeater {
+              model: root.historySize
+
+              Item {
+                required property int index
+                readonly property int offset: root.historySize - root.usageHistory.length
+                readonly property real sample: index >= offset ? root.usageHistory[index - offset] : 0
+                width: Style.space(5)
+                height: parent.height
+
+                Rectangle {
+                  anchors.bottom: parent.bottom
+                  width: parent.width
+                  height: Math.max(Style.space(4), parent.height * parent.sample / 100)
+                  radius: width / 2
+                  color: root.accent
+                  opacity: parent.index >= parent.offset ? 1 : 0.25
+                }
               }
             }
           }
         }
 
-        StatRow { label: "VRAM"; value: (root.gpu.vramUsed || 0) + " / " + (root.gpu.vramTotal || 0) + " GB" }
-        Meter { fraction: root.gpu.vramTotal > 0 ? root.gpu.vramUsed / root.gpu.vramTotal : 0 }
+        Group {
+          StatRow {
+            label: "VRAM"
+            value: (root.gpu.vramUsed || 0) + " of " + (root.gpu.vramTotal || 0) + " GB"
+            fraction: root.gpu.vramTotal > 0 ? root.gpu.vramUsed / root.gpu.vramTotal : 0
+          }
+          StatRow {
+            label: "Power"
+            value: (root.gpu.powerW || 0) + " of " + (root.gpu.capW || 0) + " W"
+            fraction: root.gpu.capW > 0 ? root.gpu.powerW / root.gpu.capW : 0
+          }
+          StatRow { label: "Temperature"; value: root.gpu.core + "° core · " + root.gpu.memory + "° memory" }
+          StatRow { label: "Clock"; value: root.gpu.sclkMhz + " MHz · memory " + root.gpu.mclkMhz + " MHz" }
+          StatRow { label: "Fan"; value: root.fanText(); last: true }
+        }
 
-        StatRow { label: "Temperature"; value: root.gpu.core + "° core, " + root.gpu.memory + "° memory, " + root.gpu.edge + "° edge" }
-
-        StatRow { label: "Power"; value: (root.gpu.powerW || 0) + " / " + (root.gpu.capW || 0) + " W" }
-        Meter { fraction: root.gpu.capW > 0 ? root.gpu.powerW / root.gpu.capW : 0 }
-
-        StatRow { label: "Clock"; value: root.gpu.sclkMhz + " MHz, memory " + root.gpu.mclkMhz + " MHz" }
-        StatRow { label: "Fan"; value: root.fanText() }
-
-        PanelSectionHeader {
+        SectionLabel {
           visible: root.igpu !== null
-          text: "INTEGRATED GPU"
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
+          text: "Integrated GPU"
         }
 
-        StatRow {
+        Group {
           visible: root.igpu !== null
-          label: "Usage"
-          value: root.igpu ? root.igpu.busy + "%, " + root.igpu.temp + "°" : ""
+          StatRow { label: "Usage"; value: root.igpu ? root.igpu.busy + "% · " + root.igpu.temp + "°" : "" }
+          StatRow { label: "VRAM"; value: root.igpu ? root.igpu.vramUsedMb + " of " + root.igpu.vramTotalMb + " MB" : ""; last: true }
         }
 
-        StatRow {
-          visible: root.igpu !== null
-          label: "VRAM"
-          value: root.igpu ? root.igpu.vramUsedMb + " / " + root.igpu.vramTotalMb + " MB" : ""
-        }
+        SectionLabel { text: "Bar shows" }
 
-        PanelSectionHeader {
-          text: "DISPLAY"
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
-        }
+        Rectangle {
+          width: column.width
+          height: Style.space(28)
+          radius: Style.space(8)
+          color: root.separatorColor
 
-        Row {
-          id: displayRow
-          width: parent.width
-          spacing: Style.space(6)
+          Row {
+            id: displayRow
+            anchors.fill: parent
+            anchors.margins: Style.space(2)
 
-          readonly property real cellWidth: (width - spacing * (root.displayModes.length - 1)) / root.displayModes.length
+            Repeater {
+              model: root.displayModes
 
-          Repeater {
-            model: root.displayModes
-            Button {
-              required property var modelData
-              width: displayRow.cellWidth
-              text: modelData.label
-              fontSize: Style.font.bodySmall
-              foreground: root.bar.foreground
-              fontFamily: root.bar.fontFamily
-              horizontalPadding: Style.spacing.controlPaddingX
-              verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
-              bordered: true
-              active: root.display === modelData.value
-              onClicked: root.setDisplay(modelData.value)
+              Rectangle {
+                required property var modelData
+                readonly property bool selected: root.display === modelData.value
+                width: displayRow.width / root.displayModes.length
+                height: displayRow.height
+                radius: Style.space(6)
+                color: selected ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.22) : "transparent"
+
+                Text {
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: modelData.label
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.setDisplay(modelData.value)
+                }
+              }
             }
           }
         }
 
-        Button {
-          text: "Open btop"
-          iconText: ""
-          foreground: root.bar.foreground
-          horizontalPadding: 8
-          verticalPadding: 3
-          iconSize: Style.font.bodySmall
-          fontSize: Style.font.bodySmall
-          onClicked: {
-            root.close()
-            Quickshell.execDetached(["omarchy", "launch", "or", "focus", "tui", "btop"])
+        Rectangle {
+          width: column.width
+          height: Style.space(28)
+          radius: Style.space(8)
+          color: btopMouse.containsMouse ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.22) : root.separatorColor
+
+          Text {
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: "Open btop"
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
+
+          MouseArea {
+            id: btopMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+              root.close()
+              Quickshell.execDetached(["omarchy", "launch", "or", "focus", "tui", "btop"])
+            }
           }
         }
       }

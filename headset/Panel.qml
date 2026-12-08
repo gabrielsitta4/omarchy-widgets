@@ -3,10 +3,16 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 Panel {
   id: root
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+  readonly property color dimForeground: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.6)
+  readonly property color groupColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
+  readonly property color separatorColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
   moduleName: "local.headset"
   ipcTarget: "local.headset"
 
@@ -48,10 +54,11 @@ Panel {
     battery = next && typeof next.level === "number" ? next : null
   }
 
-  function timeLeft() {
+  function statusText() {
+    if (charging) return "Charging"
     var minutes = online ? battery.time_to_empty_min : undefined
-    if (charging || typeof minutes !== "number" || minutes < 0) return "—"
-    return Math.floor(minutes / 60) + "h " + (minutes % 60) + "m"
+    if (typeof minutes !== "number" || minutes < 0) return ""
+    return minutes < 60 ? "About " + minutes + " min left" : "About " + Math.round(minutes / 60) + " h left"
   }
 
   function setHeadset(key, value) {
@@ -199,159 +206,232 @@ Panel {
 
   component HeadsetSection: Column {
     width: parent ? parent.width : 0
-    spacing: Style.space(14)
+    spacing: Style.space(12)
     visible: root.online
 
     PanelSeparator {
       visible: root.injected
-      foreground: root.bar.foreground
+      foreground: root.foreground
     }
 
-    Item {
+    Rectangle {
       width: parent.width
-      implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight, heroPercent.implicitHeight)
-
-      Text {
-        id: heroIcon
-        textFormat: Text.PlainText
-        text: "󰋋"
-        color: root.bar.foreground
-        font.family: root.bar.fontFamily
-        font.pixelSize: Style.font.display
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-      }
+      implicitHeight: rows.implicitHeight
+      radius: Style.space(10)
+      color: root.groupColor
 
       Column {
-        id: heroLabels
-        anchors.left: heroIcon.right
-        anchors.leftMargin: Style.space(14)
-        anchors.right: heroPercent.left
-        anchors.rightMargin: Style.space(10)
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(2)
-
-        Text {
-          textFormat: Text.PlainText
-          text: "G733"
-          color: root.bar.foreground
-          font.family: root.bar.fontFamily
-          font.pixelSize: Style.font.title
-          font.bold: true
-          elide: Text.ElideRight
-          width: parent.width
-        }
-
-        Text {
-          textFormat: Text.PlainText
-          text: root.charging ? "CHARGING" : "TIME LEFT " + root.timeLeft().toUpperCase()
-          color: Qt.darker(root.bar.foreground, 1.4)
-          font.family: root.bar.fontFamily
-          font.pixelSize: Style.font.caption
-          font.bold: true
-          font.letterSpacing: 1.2
-          elide: Text.ElideRight
-          width: parent.width
-        }
-      }
-
-      Text {
-        id: heroPercent
-        textFormat: Text.PlainText
-        text: root.level >= 0 ? root.level + "%" : "—"
-        color: root.bar.foreground
-        font.family: root.bar.fontFamily
-        font.pixelSize: Style.font.displayLarge
-        font.bold: true
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-      }
-    }
-
-    Item {
-      width: parent.width
-      implicitHeight: Style.space(8)
-
-      Rectangle {
-        id: barTrack
-        anchors.fill: parent
-        radius: height / 2
-        color: Qt.rgba(root.bar.foreground.r, root.bar.foreground.g, root.bar.foreground.b, 0.12)
-      }
-
-      Rectangle {
-        anchors.left: barTrack.left
-        anchors.verticalCenter: barTrack.verticalCenter
-        height: barTrack.height
-        radius: barTrack.radius
-        color: root.bar.foreground
-        width: Math.max(barTrack.height, barTrack.width * Math.max(0, root.level) / 100)
-      }
-    }
-
-    PanelSeparator {
-      foreground: root.bar.foreground
-    }
-
-    Column {
-      width: parent.width
-      spacing: Style.space(10)
-
-      PanelSectionHeader {
-        text: "SIDETONE"
-        foreground: root.bar.foreground
-        fontFamily: root.bar.fontFamily
-      }
-
-      Row {
-        id: sidetoneRow
+        id: rows
         width: parent.width
-        spacing: Style.space(6)
 
-        readonly property real cellWidth: (width - spacing * (root.sidetoneLevels.length - 1)) / root.sidetoneLevels.length
+        Item {
+          width: parent.width
+          implicitHeight: Style.space(52)
 
-        Repeater {
-          model: root.sidetoneLevels
-          Button {
-            required property var modelData
-            width: sidetoneRow.cellWidth
-            text: modelData.label
-            fontSize: Style.font.bodySmall
-            foreground: root.bar.foreground
-            fontFamily: root.bar.fontFamily
-            horizontalPadding: Style.spacing.controlPaddingX
-            verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
-            bordered: true
-            active: root.sidetone === modelData.value
-            onClicked: root.setHeadset("sidetone", modelData.value)
+          Rectangle {
+            id: tile
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(12)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(28)
+            height: width
+            radius: Style.space(7)
+            color: root.separatorColor
+
+            Text {
+              anchors.centerIn: parent
+              textFormat: Text.PlainText
+              text: "󰋋"
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
+          }
+
+          Column {
+            anchors.left: tile.right
+            anchors.leftMargin: Style.space(10)
+            anchors.right: batteryRow.left
+            anchors.rightMargin: Style.space(10)
+            anchors.verticalCenter: parent.verticalCenter
+
+            Text {
+              textFormat: Text.PlainText
+              text: "G733"
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              font.bold: true
+            }
+
+            Text {
+              visible: text.length > 0
+              textFormat: Text.PlainText
+              text: root.statusText()
+              color: root.dimForeground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              elide: Text.ElideRight
+              width: parent.width
+            }
+          }
+
+          Row {
+            id: batteryRow
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(12)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(6)
+
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: root.level >= 0 ? root.level + "%" : ""
+              color: root.dimForeground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              font.features: { "tnum": 1 }
+            }
+
+            Item {
+              anchors.verticalCenter: parent.verticalCenter
+              width: Style.space(24)
+              height: Style.space(12)
+
+              Rectangle {
+                id: batteryBody
+                width: Style.space(21)
+                height: parent.height
+                radius: Style.space(3)
+                color: "transparent"
+                border.width: 1.5
+                border.color: root.dimForeground
+
+                Rectangle {
+                  x: Style.space(2.5)
+                  anchors.verticalCenter: parent.verticalCenter
+                  height: parent.height - Style.space(5)
+                  width: Math.max(Style.space(2), (parent.width - Style.space(5)) * Math.max(0, root.level) / 100)
+                  radius: Style.space(1.5)
+                  color: root.level >= 0 && root.level <= 15 && !root.charging ? root.bar.urgent : root.foreground
+                }
+              }
+
+              Rectangle {
+                anchors.left: batteryBody.right
+                anchors.leftMargin: Style.space(1)
+                anchors.verticalCenter: parent.verticalCenter
+                width: Style.space(1.6)
+                height: Style.space(4)
+                radius: width / 2
+                color: root.dimForeground
+              }
+            }
+          }
+
+          Rectangle {
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: Style.space(12)
+            height: 1
+            color: root.separatorColor
           }
         }
-      }
-    }
 
-    PanelSeparator {
-      foreground: root.bar.foreground
-    }
+        Item {
+          width: parent.width
+          implicitHeight: Math.max(Style.space(36), lightSwitch.implicitHeight)
 
-    Item {
-      width: parent.width
-      implicitHeight: lightSwitch.implicitHeight
+          Text {
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(12)
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: "Lights"
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
 
-      PanelSectionHeader {
-        text: "LIGHTS"
-        foreground: root.bar.foreground
-        fontFamily: root.bar.fontFamily
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-      }
+          ToggleSwitch {
+            id: lightSwitch
+            checked: root.lightOn
+            cursorRing: false
+            foreground: root.foreground
+            accent: Commons.Color.accent
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(12)
+            anchors.verticalCenter: parent.verticalCenter
+            onToggled: root.setHeadset("light", root.lightOn ? 0 : 1)
+          }
 
-      ToggleSwitch {
-        id: lightSwitch
-        checked: root.lightOn
-        foreground: root.bar.foreground
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        onToggled: root.setHeadset("light", root.lightOn ? 0 : 1)
+          Rectangle {
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: Style.space(12)
+            height: 1
+            color: root.separatorColor
+          }
+        }
+
+        Column {
+          width: parent.width
+          topPadding: Style.space(10)
+          bottomPadding: Style.space(10)
+          leftPadding: Style.space(12)
+          rightPadding: Style.space(12)
+          spacing: Style.space(8)
+
+          Text {
+            textFormat: Text.PlainText
+            text: "Sidetone"
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
+
+          Rectangle {
+            width: parent.width - Style.space(24)
+            height: Style.space(28)
+            radius: Style.space(8)
+            color: root.separatorColor
+
+            Row {
+              id: sidetoneRow
+              anchors.fill: parent
+              anchors.margins: Style.space(2)
+
+              Repeater {
+                model: root.sidetoneLevels
+
+                Rectangle {
+                  required property var modelData
+                  width: sidetoneRow.width / root.sidetoneLevels.length
+                  height: sidetoneRow.height
+                  radius: Style.space(6)
+                  color: root.sidetone === modelData.value ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.22) : "transparent"
+
+                  Text {
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: modelData.label
+                    color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.setHeadset("sidetone", modelData.value)
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

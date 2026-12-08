@@ -3,10 +3,13 @@ import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 Panel {
   id: root
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   moduleName: "local.drawer"
   ipcTarget: "local.drawer"
 
@@ -72,6 +75,11 @@ Panel {
     var index = trayIds.indexOf(id)
     return { id: id, trayItem: index === -1 ? null : trayItems[index], hidden: allHiddenIds.indexOf(id) !== -1 }
   })
+  readonly property var hiddenRows: panelRows.filter(function(row) { return row.hidden })
+  readonly property var shownRows: panelRows.filter(function(row) { return !row.hidden })
+  readonly property color dimForeground: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.6)
+  readonly property color groupColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.06)
+  readonly property color separatorColor: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
 
   function mergedOrder(base, stored) {
     var result = stored.filter(function(id) { return base.indexOf(id) !== -1 })
@@ -129,7 +137,8 @@ Panel {
   }
 
   function trayName(item) {
-    return String(item.title || "").trim() || String(item.tooltipTitle || "").trim() || String(item.id || "Unknown")
+    var name = String(item.title || "").trim() || String(item.tooltipTitle || "").trim() || String(item.id || "Unknown")
+    return widgetNames[name] || name
   }
 
   property var queue: []
@@ -147,8 +156,15 @@ Panel {
     scriptProc.running = true
   }
 
+  readonly property var widgetNames: ({
+    "local.hwstats": "Hardware",
+    "omarchy.mv7plus": "MV7+",
+    "rustdesk": "RustDesk"
+  })
+
   function displayName(id) {
-    var name = id.substring(id.lastIndexOf(".") + 1)
+    if (widgetNames[id]) return widgetNames[id]
+    var name = id.substring(id.lastIndexOf(".") + 1).replace(/[-_]/g, " ")
     return name.charAt(0).toUpperCase() + name.slice(1)
   }
 
@@ -278,20 +294,170 @@ Panel {
     function onChildrenChanged() { Qt.callLater(root.applyVisibility) }
   }
 
-  component MoveButton: Button {
-    anchors.verticalCenter: parent.verticalCenter
-    opacity: enabled ? 1 : 0.35
-    horizontalPadding: 6
-    verticalPadding: 3
-    iconSize: Style.font.bodySmall
-    fontSize: Style.font.bodySmall
+  component SectionLabel: Text {
+    textFormat: Text.PlainText
+    color: root.dimForeground
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.caption
+    font.bold: true
+    leftPadding: Style.space(4)
   }
 
-  component HiddenDivider: Rectangle {
+  component MoveButton: Rectangle {
+    id: moveButton
+    property string glyph: ""
+    signal clicked()
+    anchors.verticalCenter: parent.verticalCenter
+    width: Style.space(20)
+    height: width
+    radius: Style.space(5)
+    color: moveMouse.containsMouse && enabled ? root.separatorColor : "transparent"
+    opacity: enabled ? 1 : 0.3
+
+    Text {
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: moveButton.glyph
+      color: root.dimForeground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+
+    MouseArea {
+      id: moveMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      enabled: moveButton.enabled
+      cursorShape: Qt.PointingHandCursor
+      onClicked: moveButton.clicked()
+    }
+  }
+
+  component ItemRow: Item {
+    id: row
+    required property var modelData
+    required property int index
+    property int count: 0
+    readonly property bool isTray: modelData.trayItem !== null
+    readonly property bool isHidden: modelData.hidden
     width: parent ? parent.width : 0
-    height: 1
-    y: -Style.space(4)
-    opacity: 0.35
+    implicitHeight: Style.space(32)
+
+    Text {
+      id: widgetIconText
+      visible: !row.isTray
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(12)
+      anchors.verticalCenter: parent.verticalCenter
+      width: 18
+      textFormat: Text.PlainText
+      text: root.widgetIcon(row.modelData.id)
+      color: row.isHidden ? root.dimForeground : root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
+
+    Image {
+      visible: row.isTray
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(12)
+      anchors.verticalCenter: parent.verticalCenter
+      width: 16
+      height: 16
+      fillMode: Image.PreserveAspectFit
+      sourceSize.width: Math.round(16 * Screen.devicePixelRatio)
+      sourceSize.height: Math.round(16 * Screen.devicePixelRatio)
+      source: row.isTray ? String(row.modelData.trayItem.icon || "") : ""
+      opacity: row.isHidden ? 0.6 : 1
+    }
+
+    Text {
+      id: nameText
+      anchors.left: widgetIconText.right
+      anchors.leftMargin: Style.space(6)
+      anchors.right: moveUpButton.left
+      anchors.rightMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: row.isTray ? root.trayName(row.modelData.trayItem) : root.displayName(row.modelData.id)
+      color: row.isHidden ? root.dimForeground : root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      elide: Text.ElideRight
+    }
+
+    MoveButton {
+      id: moveUpButton
+      anchors.right: moveDownButton.left
+      glyph: "\uf077"
+      enabled: root.canMove(root.panelIds, root.allHiddenIds, row.modelData.id, -1)
+      onClicked: root.moveRow(row.modelData.id, -1)
+    }
+
+    MoveButton {
+      id: moveDownButton
+      anchors.right: showButton.left
+      anchors.rightMargin: Style.space(6)
+      glyph: "\uf078"
+      enabled: root.canMove(root.panelIds, root.allHiddenIds, row.modelData.id, 1)
+      onClicked: root.moveRow(row.modelData.id, 1)
+    }
+
+    Rectangle {
+      id: showButton
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(48)
+      height: Style.space(22)
+      radius: Style.space(6)
+      color: showMouse.containsMouse ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.22) : root.separatorColor
+
+      Text {
+        anchors.centerIn: parent
+        textFormat: Text.PlainText
+        text: row.isHidden ? "Show" : "Hide"
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+
+      MouseArea {
+        id: showMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.toggleRow(row.modelData)
+      }
+    }
+
+    Rectangle {
+      visible: row.index < row.count - 1
+      anchors.bottom: parent.bottom
+      anchors.left: nameText.left
+      anchors.right: parent.right
+      height: 1
+      color: root.separatorColor
+    }
+  }
+
+  component RowGroup: Rectangle {
+    id: group
+    property var rows: []
+    width: column.width
+    implicitHeight: groupColumn.implicitHeight
+    radius: Style.space(10)
+    color: root.groupColor
+
+    Column {
+      id: groupColumn
+      width: parent.width
+
+      Repeater {
+        model: group.rows
+        ItemRow { count: group.rows.length }
+      }
+    }
   }
 
   implicitWidth: button.width
@@ -405,113 +571,35 @@ Panel {
         anchors.top: parent.top
         spacing: Style.space(8)
 
-        PanelSectionHeader {
-          text: "BAR WIDGETS"
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
-        }
+        Column {
+          width: column.width
+          leftPadding: Style.space(2)
+          spacing: Style.space(4)
 
-        Text {
-          textFormat: Text.PlainText
-          text: "Use the arrows to set the order. Hidden items show while the mouse is over the icons on this side of the bar. Changes apply when this closes."
-          color: Qt.darker(root.bar.foreground, 1.4)
-          font.family: root.bar.fontFamily
-          font.pixelSize: Style.font.caption
-          wrapMode: Text.WordWrap
-          width: parent.width
-        }
-
-        Repeater {
-          model: root.panelRows
-
-          Item {
-            id: row
-            required property var modelData
-            required property int index
-            readonly property bool isTray: modelData.trayItem !== null
-            readonly property bool isHidden: modelData.hidden
-            width: column.width
-            implicitHeight: 28
-
-            HiddenDivider {
-              visible: !row.isHidden && row.index > 0 && root.panelRows[row.index - 1].hidden
-              color: root.bar.foreground
-            }
-
-            Text {
-              id: widgetIconText
-              visible: !row.isTray
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              width: 18
-              textFormat: Text.PlainText
-              text: root.widgetIcon(row.modelData.id)
-              color: row.isHidden ? Qt.darker(root.bar.foreground, 1.6) : root.bar.foreground
-              font.family: root.bar.fontFamily
-              font.pixelSize: Style.font.bodySmall
-            }
-
-            Image {
-              visible: row.isTray
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              width: 16
-              height: 16
-              fillMode: Image.PreserveAspectFit
-              sourceSize.width: Math.round(16 * Screen.devicePixelRatio)
-              sourceSize.height: Math.round(16 * Screen.devicePixelRatio)
-              source: row.isTray ? String(row.modelData.trayItem.icon || "") : ""
-              opacity: row.isHidden ? 0.5 : 1
-            }
-
-            Text {
-              anchors.left: widgetIconText.right
-              anchors.leftMargin: Style.space(6)
-              anchors.right: hideButton.left
-              anchors.rightMargin: Style.space(8)
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              text: row.isTray ? root.trayName(row.modelData.trayItem) : root.displayName(row.modelData.id)
-              color: row.isHidden ? Qt.darker(root.bar.foreground, 1.6) : root.bar.foreground
-              font.family: root.bar.fontFamily
-              font.pixelSize: Style.font.bodySmall
-              elide: Text.ElideRight
-            }
-
-            Button {
-              id: hideButton
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.right: moveUpButton.left
-              anchors.rightMargin: Style.space(6)
-              iconText: ""
-              text: row.isHidden ? "Show" : "Hide"
-              foreground: root.bar.foreground
-              horizontalPadding: 8
-              verticalPadding: 3
-              iconSize: Style.font.bodySmall
-              fontSize: Style.font.bodySmall
-              onClicked: root.toggleRow(row.modelData)
-            }
-
-            MoveButton {
-              id: moveUpButton
-              anchors.right: moveDownButton.left
-              iconText: "\uf077"
-              foreground: root.bar.foreground
-              enabled: root.canMove(root.panelIds, root.allHiddenIds, row.modelData.id, -1)
-              onClicked: root.moveRow(row.modelData.id, -1)
-            }
-
-            MoveButton {
-              id: moveDownButton
-              anchors.right: parent.right
-              iconText: "\uf078"
-              foreground: root.bar.foreground
-              enabled: root.canMove(root.panelIds, root.allHiddenIds, row.modelData.id, 1)
-              onClicked: root.moveRow(row.modelData.id, 1)
-            }
+          Text {
+            textFormat: Text.PlainText
+            text: "Bar items"
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            font.bold: true
           }
+
         }
+
+        SectionLabel {
+          visible: root.hiddenRows.length > 0
+          text: "Hidden"
+        }
+
+        RowGroup {
+          visible: root.hiddenRows.length > 0
+          rows: root.hiddenRows
+        }
+
+        SectionLabel { text: "Shown" }
+
+        RowGroup { rows: root.shownRows }
       }
     }
   }
